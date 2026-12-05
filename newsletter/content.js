@@ -1,4 +1,5 @@
 'use strict';
+const { ownSiteUrl } = require('./site-url');
 // Weekly content from each site's own public RSS feed (feed.xml). Decoupled by design:
 // the newsletter backend never reads the site repos, only the live public feeds.
 const unesc = (s) => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&#x([0-9a-fA-F]{2,6});/g, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d{1,7});/g, (m, d) => String.fromCodePoint(parseInt(d, 10))).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
@@ -94,9 +95,16 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const to = berlinClockUtc(dayStr(0), '09:00');
   const from = berlinClockUtc(dayStr(-7), '09:00');
   let week = all.filter((i) => i.ts >= from && i.ts < to);
-  if (cfg.ownOnly) week = week.filter((i) => i.url.startsWith(cfg.site));
+  if (cfg.ownOnly) week = week.flatMap((i) => {
+    const url = ownSiteUrl(cfg, i.url);
+    return url ? [{ ...i, url }] : [];
+  });
   if (cfg.allowPath) week = week.filter((i) => cfg.allowPath.test(new URL(i.url).pathname));
   week.sort((a, b) => b.ts - a.ts);
+  if (cfg.legacySiteOrigins) {
+    const seenUrl = new Set();
+    week = week.filter((i) => !seenUrl.has(i.url) && seenUrl.add(i.url));
+  }
   // Editorial pools: preferred (daily analyses / own articles) first, the rest only fills.
   const isPref = (i) => {
     const path = new URL(i.url).pathname;
@@ -120,7 +128,7 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const iso = isoWeekParts(sendDate);
   const campaign = 'kw' + iso.week + '-' + iso.year;
   // Article images: only the site's own hero (same origin as the feed links) ever enters a mail.
-  const ownImg = (i) => (i.img && i.img.startsWith(cfg.site + '/') ? i.img : null);
+  const ownImg = (i) => ownSiteUrl(cfg, i.img);
   const mapItem = (i, n) => { const img = ownImg(i); return { title: deStale(i.title, i.ts, sendDate), url: utm(cfg, i.url, campaign, 'artikel-' + n), orig: i.url, teaser: deStale(i.teaser, i.ts, sendDate), cat: i.cat, img, imgLabel: img ? cfg.imgLabelDefault || null : null, dayLabel: dayFmt.format(new Date(i.ts)) }; };
   const items = primary.map((i, n) => mapItem(i, n + 1));
   const moreM = more.map((i, n) => ({ title: i.title, url: utm(cfg, i.url, campaign, 'mehr-' + (n + 1)) }));

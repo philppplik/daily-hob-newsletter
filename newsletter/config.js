@@ -79,8 +79,9 @@ const SITES = {
     key: 'fa',
     name: 'finanz adjust', // Hausmarke zweiteilig wie auf der Site
     product: 'FA-Wochenrückblick',
-    site: 'https://finanz-adjust.de',
-    feed: 'https://finanz-adjust.de/feed.xml',
+    site: 'https://www.finanz-adjust.de',
+    legacySiteOrigins: ['https://finanz-adjust.de'],
+    feed: 'https://www.finanz-adjust.de/feed.xml',
     accent: '#1c66cb',
     logo: null,
     wordmark: { pre: 'finanz ', post: 'adjust' }, // Hausmarke zweiteilig wie auf der Site
@@ -97,7 +98,7 @@ const SITES = {
       label: 'Tagesberichte der Woche',
       text: 'Jeden Morgen als PDF: Indizes, Gewinner und Verlierer, Devisen und die wichtigsten Schlagzeilen.',
       cta: 'Zur Berichts-Übersicht',
-      url: 'https://finanz-adjust.de/berichte/'
+      url: 'https://www.finanz-adjust.de/berichte/'
     },
     footerNote: 'Alle Inhalte dienen ausschließlich der Information und sind keine Anlageberatung.',
     maxItems: 3,
