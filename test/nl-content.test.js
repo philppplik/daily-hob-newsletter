@@ -32,17 +32,17 @@ test('fetchWeek: Fenster von Stichtag zu Stichtag (Fr 09:00) - lueckenlos, ohne 
   const w = await fetchWeek(SITES.fa, '2026-11-27', feedOf(xml));
   assert.equal(w.weekLabel, 'KW 48 · 20.–27. November');
   assert.deepEqual(w.items.map((i) => i.orig).sort(), [
-    'https://finanz-adjust.de/artikel/freitag/',
-    'https://finanz-adjust.de/artikel/nachsendung/',
-    'https://finanz-adjust.de/artikel/samstag/'
+    'https://www.finanz-adjust.de/artikel/freitag/',
+    'https://www.finanz-adjust.de/artikel/nachsendung/',
+    'https://www.finanz-adjust.de/artikel/samstag/'
   ], 'Fenster [Fr 20.11. 09:00, Fr 27.11. 09:00): Nachsendung der Vorwoche und Freitagmorgen sind dabei');
   const freitag = w.items.find((i) => i.orig.endsWith('/freitag/'));
   assert.match(freitag.url, /utm_campaign=kw48-2026/);
   // Lueckenlos ohne Duplikate: die naechste Ausgabe beginnt exakt am Stichtag
   const wNext = await fetchWeek(SITES.fa, '2026-12-04', feedOf(xml));
   assert.deepEqual(wNext.items.map((i) => i.orig).sort(), [
-    'https://finanz-adjust.de/artikel/nach-stichtag/',
-    'https://finanz-adjust.de/artikel/naechste/'
+    'https://www.finanz-adjust.de/artikel/nach-stichtag/',
+    'https://www.finanz-adjust.de/artikel/naechste/'
   ], 'Folgeausgabe [Fr 27.11. 09:00, Fr 04.12. 09:00) nimmt den Rest mit, nichts doppelt');
   assert.equal(wNext.weekLabel, 'KW 49 · 27. November–4. Dezember');
 });
@@ -53,7 +53,7 @@ test('fetchWeek: cfg.imgLabelDefault marks own heroes; no image -> no label; kif
   <item><title>Ohne Bild</title><link>https://finanz-adjust.de/artikel/ohnebild/</link><pubDate>Thu, 26 Nov 2026 09:00:00 +0100</pubDate><description>d</description></item>
   </channel></rss>`;
   const w = await fetchWeek(SITES.fa, '2026-11-27', feedOf(xml));
-  assert.equal(w.items[0].img, 'https://finanz-adjust.de/assets/hero.jpg');
+  assert.equal(w.items[0].img, 'https://www.finanz-adjust.de/assets/hero.jpg');
   assert.equal(w.items[0].imgLabel, 'KI-generierte Symbolgrafik · Symbolbild', 'FA-Defaultmarkierung am eigenen Hero');
   assert.equal(w.items[1].img, null);
   assert.equal(w.items[1].imgLabel, null, 'keine Markierung ohne Bild');
@@ -68,4 +68,47 @@ test('fetchWeek: cfg.imgLabelDefault marks own heroes; no image -> no label; kif
   const out2 = applyCurated(w, { items: [{ url: 'https://finanz-adjust.de/artikel/mitbild/', img: 'none' }] }, SITES.fa);
   assert.equal(out2.items[0].img, null);
   assert.ok(!out2.items[0].imgLabel, 'keine Markierung nach img:none');
+});
+
+test('FA migration: both HTTPS origins, deduped picks and image aliases; foreign URLs stay out', async () => {
+  const fa = 'https://www.finanz-adjust.de';
+  const old = 'https://finanz-adjust.de';
+  const item = (name, url, img = '', when = 'Sat, 05 Dec 2026 10:00:00 +0100') =>
+    `<item><title>${name}</title><link>${url}</link><pubDate>${when}</pubDate><media:content url="${img}"/></item>`;
+  const xml = '<rss><channel>' + [
+    item('A', fa + '/artikel/a/', old + '/assets/a.jpg'),
+    item('A old copy', old + '/artikel/a/', '', 'Fri, 04 Dec 2026 10:00:00 +0100'),
+    item('B', old + '/artikel/b/', fa + '/assets/b.jpg'),
+    item('C', fa + '/artikel/c/', fa + '.invalid/assets/c.jpg'),
+    item('D', fa + '/artikel/d/'),
+    item('Other site', fa + '.invalid/artikel/e/'),
+    item('Wrong path', fa + '/nachricht/f/'),
+    item('Wrong scheme', 'http://www.finanz-adjust.de/artikel/g/'),
+    item('Credentials', 'https://user@www.finanz-adjust.de/artikel/h/'),
+    item('Too late', fa + '/artikel/late/', '', 'Sun, 06 Dec 2026 09:00:00 +0100'),
+  ].join('') + '</channel></rss>';
+  const fetchMock = async (url) => {
+    assert.equal(url, fa + '/feed.xml');
+    return feedOf(xml)();
+  };
+  const week = await fetchWeek(SITES.fa, '2026-12-06', fetchMock);
+  assert.equal(week.total, 4);
+  assert.deepEqual(week.items.map(i => i.orig), ['a', 'b', 'c'].map(s => fa + '/artikel/' + s + '/'));
+  assert.equal(week.items[0].img, fa + '/assets/a.jpg');
+  assert.equal(week.items[2].img, null);
+  const curated = applyCurated(week, { items: [
+    { url: old + '/artikel/b/', img: old + '/assets/override.jpg', imgLabel: 'Symbolbild B' },
+    { url: fa + '/artikel/b/' },
+    { url: old + '/artikel/a/' },
+    { url: fa + '.invalid/artikel/c/' },
+    { url: fa + '/artikel/c/', img: fa + '.invalid/assets/override.jpg' },
+  ] }, SITES.fa);
+  assert.deepEqual(curated.items.map(i => i.title), ['B', 'A', 'C']);
+  assert.deepEqual(curated.curatedSkipped, [fa + '/artikel/b/', fa + '.invalid/artikel/c/']);
+  assert.equal(curated.items[0].img, fa + '/assets/override.jpg');
+  assert.equal(curated.items[0].imgLabel, 'Symbolbild B');
+  assert.equal(curated.items[2].img, null);
+  assert.equal(curated.items[2].imgLabel, undefined);
+  assert.deepEqual(curated.more.map(i => i.title), ['D']);
+  assert.equal((await fetchWeek(SITES.iw, '2026-12-06', feedOf(xml))).total, 0);
 });

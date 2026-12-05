@@ -93,7 +93,7 @@ test('applyCurated: Bild ohne Feed-Hero + Kuratierung ohne imgLabel bekommt Defa
   ], more: [], weekLabel: 'W', total: 1, extra: null };
   // Kuratierung ergaenzt NUR ein Bild, kein Label -> cfg.imgLabelDefault greift nach der Kuratierung
   const out = applyCurated(week, { items: [{ url: 'https://finanz-adjust.de/artikel/a', img: 'https://finanz-adjust.de/assets/symbol/x.jpg' }] }, SITES.fa);
-  assert.equal(out.items[0].img, 'https://finanz-adjust.de/assets/symbol/x.jpg');
+  assert.equal(out.items[0].img, 'https://www.finanz-adjust.de/assets/symbol/x.jpg');
   assert.equal(out.items[0].imgLabel, 'KI-generierte Symbolgrafik · Symbolbild', 'Default-Markierung auch bei kuratiert nachgeruestetem Bild');
   const r = render({ cfg: { ...SITES.fa, from: 'finanz adjust <f@x.de>' }, subject: 'S', preheader: 'P', weekLabel: 'W', items: out.items, more: [], unsubUrl: 'u' });
   assert.ok(r.html.includes('KI-generierte Symbolgrafik · Symbolbild'), 'Kennzeichnung steht im fertigen HTML');
