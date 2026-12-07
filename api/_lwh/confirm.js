@@ -30,6 +30,7 @@ module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const t = url.searchParams.get('t');
   const s = url.searchParams.get('s');
+  const d = L.reportDate(url.searchParams.get('d'));
   if (s === 'restore-iw' || s === 'restore-kifb') return Restore.redeem(s.slice(8),req,res);
   if (s === 'fa') {
     const id = L.verify('doi-fa', t);
@@ -65,7 +66,7 @@ module.exports = async (req, res) => {
     if (!rec) return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?e=1');
     if (!rec.confirmedAt) { const m = await IW.iwStore.mutateCas(id, (r) => { r.confirmedAt = r.confirmedAt || new Date().toISOString(); r.confirmIp = L.ip(req); r.unsubscribedAt = null; }); await syncWeekly(L, (m.ok ? m.rec : rec), 'iw'); } // Weekly-Sync nur bei separatem nlOptIn
     const dl = L.token('dl-iw', id, 0);
-    return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt#k=' + dl); // Fragment: geht nicht an Server oder Logs
+    return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt#k=' + dl + (d ? '&d=' + d : '')); // Fragment: geht nicht an Server oder Logs
   }
   // Weekly add-on DOI (KIFB): Guards IM CAS (bestaetigt, nicht abgemeldet, noch kein
   // nlOptIn, kein frueheres Weekly-Unsub); der Tagesbericht-Einwilligungsnachweis
@@ -93,5 +94,5 @@ module.exports = async (req, res) => {
   if (!rec.confirmedAt) { const m = await L.store.mutateCas(id, (r) => { r.confirmedAt = r.confirmedAt || new Date().toISOString(); r.confirmIp = L.ip(req); r.unsubscribedAt = null; }); const rec2 = m.ok ? m.rec : rec; if (rec.source !== 'atlas') { await L.addToSegment(rec.email); await syncWeekly(L, rec2, 'kifb'); } } // atlas consent covers the data package only: kein Segment, kein Newsletter
   const dl = L.token('dl', id, 0);
   const page = s === 'tk' ? '/toolkit-bestaetigt' : s === 'atlas' ? '/atlas-daten-bestaetigt' : '/tagesbericht-bestaetigt';
-  L.redirect(res, L.SITE + page + '#k=' + dl); // fragment: not sent to servers or logs
+  L.redirect(res, L.SITE + page + '#k=' + dl + (page === '/tagesbericht-bestaetigt' && d ? '&d=' + d : '')); // fragment: not sent to servers or logs
 };

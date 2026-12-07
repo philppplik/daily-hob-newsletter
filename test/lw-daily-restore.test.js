@@ -185,3 +185,47 @@ test('fresh-consent collision cannot rewrite a record confirmed by a racing requ
     } finally { box.get=original; }
   }
 });
+
+test('two chosen editions survive inbox recovery, without changing either lead',async()=>{
+  process.env.LW_DAILY_RESTORE_ENABLED='1';
+  const days=['2026-12-05','2026-12-06'];
+  global.__iwreports=global.__reports=Object.fromEntries(days.map(day=>[day,Buffer.from('%PDF-'+day)]));
+  for (const site of ['iw','kifb']) for (const d of days) {
+    const email='dated-'+site+'-'+d+'@example.test', original=await store(site,email);
+    assert.deepEqual(body(await issue(site,{email,d,restore:true})),ok);
+    const link=new URL(L.sendMail.last.text.match(/https:\/\/[^\s]+\/tagesbericht-bestaetigt\?[^\s]+/)[0]);
+    assert.equal(link.searchParams.get('d'),d);
+    const token=new URLSearchParams(link.hash.slice(1)).get('r');
+    const data=body(await exchange(site,{token,d:'2026-12-01'}));
+    assert.equal(data.d,d,'operation state, not the exchange body, owns the choice');
+    assert.deepEqual(await sites[site].store.get(L.idOf(email)),original);
+    const result=await call(r=>sites[site].pdf(request(site,'GET','/report?k='+encodeURIComponent(data.k)+'&d='+d),r));
+    assert.equal(result.statusCode,200);assert.equal(result.body.toString(),'%PDF-'+d);
+    assert.match(result.headers['content-disposition'],new RegExp(d+'\\.pdf'));
+    assert.equal((await exchange(site,{token})).statusCode,403);
+    const missing=await call(r=>sites[site].pdf(request(site,'GET','/report?k='+encodeURIComponent(data.k)+'&d=2026-12-01'),r));
+    assert.match(missing.headers.location,/e=nopdf&d=2026-12-01$/);
+    const invalid=await call(r=>sites[site].pdf(request(site,'GET','/report?k='+encodeURIComponent(data.k)+'&d=2026-02-31'),r));
+    assert.match(invalid.headers.location,/e=nopdf$/);
+    const anonym=await call(r=>sites[site].pdf(request(site,'GET','/report?d='+d),r));
+    assert.match(anonym.headers.location,new RegExp('tagesbericht-anmelden\\?d='+d+'$'));
+  }
+});
+
+test('first opt-in carries date to PDF-ready confirmation only, not the lead record',async()=>{
+  for (const site of ['iw','kifb']) {
+    const d='2026-12-05', email='new-dated-'+site+'@example.test';
+    const invalid=await issue(site,{email,d:'2026-02-31',consent:true});
+    assert.equal(invalid.statusCode,400);
+    assert.equal(await sites[site].store.get(L.idOf(email)),null);
+    const result=await issue(site,{email,d,consent:true});
+    assert.equal(result.statusCode,200);
+    const link=new URL(L.sendMail.last.text.match(/https:\/\/[^\s]+\/lw\/api\/confirm\?[^\s]+/)[0]);
+    assert.equal(link.searchParams.get('d'),d);
+    const response=await call(r=>CONFIRM(request(site,'GET',link.href),r));
+    const hash=new URLSearchParams(new URL(response.headers.location).hash.slice(1));
+    assert.equal(hash.get('d'),d);assert.ok(hash.get('k'));
+    const record=await sites[site].store.get(L.idOf(email));
+    assert.ok(record.confirmedAt);assert.equal(record.d,undefined);
+  }
+});

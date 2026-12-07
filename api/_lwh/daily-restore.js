@@ -35,7 +35,7 @@ const eligible = (site,r) => {
     r.textVersion !== L.TK_TEXT_VERSION && r.textVersion !== L.ATLAS_TEXT_VERSION;
 };
 
-async function send(site,email,req) {
+async function send(site,email,req,requestedDay) {
   if (!enabled()) return;
   const cfg = sites[site];
   const origin = req?.headers?.origin;
@@ -44,7 +44,8 @@ async function send(site,email,req) {
     const id = L.idOf(email), lead = await cfg.access.get(id);
     if (!eligible(site,lead) || L.norm(lead.email) !== email) return;
     const now=Date.now(), key=recordKey(site,id), nonce=crypto.randomBytes(24).toString('hex');
-    const proposed={nonce,issuedAt:now,expiresAt:now+MAIL_TTL*1000,usedAt:null};
+    const d=L.reportDate(requestedDay);
+    const proposed={nonce,issuedAt:now,expiresAt:now+MAIL_TTL*1000,usedAt:null,d};
     const existing = await cfg.challenge.getWithEtag(key);
     let reserved=false;
     if (existing === null) {
@@ -62,7 +63,7 @@ async function send(site,email,req) {
     const reloaded = await cfg.access.get(id);
     if (!eligible(site,reloaded) || L.norm(reloaded.email)!==email) return;
     const token = L.token(issuePurpose(site),id+'_'+nonce,MAIL_TTL);
-    const link = cfg.origin+'/tagesbericht-bestaetigt?restore=1#r='+encodeURIComponent(token);
+    const link = cfg.origin+'/tagesbericht-bestaetigt?restore=1'+(d?'&d='+d:'')+'#r='+encodeURIComponent(token);
     await L.sendMail({
       to:email,from:cfg.from,replyTo:cfg.replyTo,
       subject:'Dein Zugangslink: '+cfg.report+' | '+cfg.name,
@@ -105,7 +106,7 @@ async function redeem(site,req,res) {
     if (!used.ok || !eligible(site,await cfg.access.get(id))) return deny();
     // Only the KIFB PDF handler recognizes dl-daily-kifb; the legacy token also
     // unlocks other products and is deliberately never issued for this flow.
-    return L.json(res,200,{ok:true,k:L.token(cfg.downloadPurpose,id,0)});
+    return L.json(res,200,{ok:true,k:L.token(cfg.downloadPurpose,id,0),...(used.rec.d ? {d:L.reportDate(used.rec.d)} : {})});
   } catch {
     // Deny rather than promising a session on provider or CAS failure.
     return deny();

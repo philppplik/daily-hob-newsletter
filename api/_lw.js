@@ -342,4 +342,10 @@ async function addToSegment(email, name) {
   let r = await fetch('https://api.resend.com/contacts', { method: 'POST', headers: h, body: JSON.stringify({ email, unsubscribed: false, segments: [{ id }] }) });
   if (!r.ok) await fetch('https://api.resend.com/contacts/' + encodeURIComponent(email) + '/segments/' + id, { method: 'POST', headers: h });
 }
-module.exports = { storeFor, apiUrl, weeklyTopic, weeklySegmentId, topicSubscribe, topicList, contactGet, segmentJoin, ensureContact, SITE_IW, SITE_FA, segmentId, ATLAS_TEXT_VERSION, ATLAS_VERSION, atlasPath, fetchAtlas, TK_TEXT_VERSION, TK_VERSION, toolkitPath, fetchToolkit, sign, adminOk, reportPath, fetchReport, latestReport, addToSegment, TEXT_VERSION, SITE, API, idOf, norm, validEmail, token, verify, store, sendMail, cors, json, redirect, ip, readBody };
+
+function reportDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const day = new Date(value + 'T00:00:00Z');
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0,10) === value ? value : '';
+}
+module.exports = { reportDate, storeFor, apiUrl, weeklyTopic, weeklySegmentId, topicSubscribe, topicList, contactGet, segmentJoin, ensureContact, SITE_IW, SITE_FA, segmentId, ATLAS_TEXT_VERSION, ATLAS_VERSION, atlasPath, fetchAtlas, TK_TEXT_VERSION, TK_VERSION, toolkitPath, fetchToolkit, sign, adminOk, reportPath, fetchReport, latestReport, addToSegment, TEXT_VERSION, SITE, API, idOf, norm, validEmail, token, verify, store, sendMail, cors, json, redirect, ip, readBody };

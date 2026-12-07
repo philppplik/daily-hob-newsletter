@@ -10,8 +10,10 @@ module.exports = async (req, res) => {
   const email = L.norm(b.email);
   if (!L.validEmail(email)) return L.json(res, 400, { ok: false, error: 'email' });
   // A restoration request is never an opt-in; unrelated fields are ignored.
+  const d = L.reportDate(b.d);
+  if (Object.hasOwn(b, 'd') && !d) return L.json(res, 400, {ok:false,error:'date'});
   if (b.restore === true) {
-    await Restore.send('kifb',email,req);
+    await Restore.send('kifb',email,req,d);
     return L.json(res, 200, { ok: true });
   }
   if (b.consent !== true) return L.json(res, 400, { ok: false, error: 'consent' });
@@ -44,19 +46,20 @@ module.exports = async (req, res) => {
           html: '<p>Hallo,</p><p>du erhältst bereits den KI-Tagesbericht des KI Fachblatts. Bitte bestätige jetzt die zusätzliche Anmeldung zum Wochenrückblick:</p><p><a href="' + link + '">Wochenrückblick bestätigen</a></p><p>Der Link ist 48 Stunden gültig. Wenn du die Anmeldung nicht angefordert hast, ignoriere diese E-Mail, es passiert nichts.</p><p style="color:#666;font-size:12px">Versand über Resend (PLUS FIVE FIVE, Inc., USA). <a href="' + L.SITE + '/datenschutz">Datenschutz</a> · <a href="' + L.SITE + '/impressum">Impressum</a></p>'
         });
       }
-    } else {
-      await Restore.send('kifb',email,req);
+    }
+    if (b.nl !== true || d) {
+      await Restore.send('kifb',email,req,d);
     }
     return L.json(res, 200, { ok: true }); // same answer, no enumeration
   }
   const nl = b.nl === true; // separate, optional weekly opt-in (own checkbox)
   const rec = { email, signupAt: new Date().toISOString(), signupIp: L.ip(req), textVersion: L.TEXT_VERSION, nlOptIn: nl, confirmedAt: null, confirmIp: null, unsubscribedAt: null };
   if (!await Restore.reserveFreshConsent(L.store,id,rec)) {
-    if (b.nl !== true) await Restore.send('kifb',email,req);
+    if (b.nl !== true) await Restore.send('kifb',email,req,d);
     return L.json(res,200,{ok:true});
   }
   const t = L.token('doi', id, 48 * 3600);
-  const link = L.apiUrl('/lw/api/confirm?t=' + encodeURIComponent(t));
+  const link = L.apiUrl('/lw/api/confirm?t=' + encodeURIComponent(t) + (d ? '&d=' + d : ''));
   await L.sendMail({
     to: email,
     subject: 'Bitte bestätigen: KI-Tagesbericht' + (nl ? ' und Wochenrückblick' : '') + ' des KI Fachblatts',
