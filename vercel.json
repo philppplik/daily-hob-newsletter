@@ -44,6 +44,10 @@
       "destination": "/api/nl/unsub"
     },
     {
+      "source": "/lw/api/iw-workbook-import",
+      "destination": "/api/lw-iw/wb-import"
+    },
+    {
       "source": "/lw/api/:n",
       "destination": "/api/lw/:n"
     }
