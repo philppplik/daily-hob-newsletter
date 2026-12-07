@@ -1,4 +1,5 @@
 'use strict';
+const { ownSiteUrl } = require('./site-url');
 // Curated weekly selection (freigegebene Gestaltung: kuratierte lesbare Beitragsauswahl,
 // als Symbolbild markierte Illustrationen wo nötig). Pure application of a reviewed
 // nl-curated/<site>-<date>.json document onto a fetchWeek result. The document can
@@ -16,7 +17,8 @@ function applyCurated(week, curated, cfg) {
   // the first (newest) occurrence; foreign/out-of-window URLs stay excluded.
   const hasAll = Array.isArray(week._all) && week._all.length > 0;
   const all = hasAll ? week._all : (week.items || []);
-  const key = (i) => i.orig || (typeof i.url === 'string' ? i.url.split('?')[0] : '');
+  const normalizeKey = (url) => cfg.legacySiteOrigins ? (ownSiteUrl(cfg, url) || '') : url;
+  const key = (i) => normalizeKey(i.orig || (typeof i.url === 'string' ? i.url.split('?')[0] : ''));
   const byOrig = new Map();
   for (const i of all) { const k = key(i); if (k && !byOrig.has(k)) byOrig.set(k, i); }
   const maxItems = cfg.maxItems || 3;
@@ -26,13 +28,14 @@ function applyCurated(week, curated, cfg) {
   const picked = new Set();
   for (const entry of list) {
     if (!entry || typeof entry.url !== 'string') { skipped.push('(invalid entry)'); continue; }
-    const hit = byOrig.get(entry.url);
+    const entryKey = normalizeKey(entry.url);
+    const hit = byOrig.get(entryKey);
     if (!hit) { skipped.push(entry.url); continue; } // not in this week's feed: never send
-    if (picked.has(entry.url)) { skipped.push(entry.url); continue; } // duplicate lead: count once
+    if (picked.has(entryKey)) { skipped.push(entry.url); continue; } // duplicate lead: count once
     if (items.length >= maxItems) { skipped.push(entry.url); continue; }
     const it = week._map ? week._map(hit, items.length + 1) : { ...hit };
     if (entry.img === 'none' || entry.img === null) it.img = null;
-    else if (typeof entry.img === 'string') it.img = entry.img.startsWith(cfg.site + '/') ? entry.img : null;
+    else if (typeof entry.img === 'string') it.img = ownSiteUrl(cfg, entry.img);
     if (it.img && typeof entry.imgLabel === 'string' && entry.imgLabel) it.imgLabel = entry.imgLabel;
     if (!it.img) delete it.imgLabel; // a caption never survives without an image (matters with cfg.imgLabelDefault)
     if (it.img && !it.imgLabel && cfg.imgLabelDefault) it.imgLabel = cfg.imgLabelDefault; // curated-added image without label still gets the visible default marking
