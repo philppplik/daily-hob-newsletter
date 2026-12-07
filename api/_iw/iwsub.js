@@ -1,5 +1,6 @@
 'use strict';
 const L = require('../_lw');
+const Restore = require('../_lwh/daily-restore');
 const IW = require('./iwlib');
 // POST {email, consent:true, website:''} -> nur DOI-Mail. Kein PDF vor Bestaetigung.
 module.exports = async (req, res) => {
@@ -9,6 +10,11 @@ module.exports = async (req, res) => {
   if (b.website) return L.json(res, 200, { ok: true }); // honeypot
   const email = L.norm(b.email);
   if (!L.validEmail(email)) return L.json(res, 400, { ok: false, error: 'email' });
+  // A restoration request is never an opt-in; unrelated fields are ignored.
+  if (b.restore === true) {
+    await Restore.send('iw',email,req);
+    return L.json(res, 200, { ok: true });
+  }
   if (b.consent !== true) return L.json(res, 400, { ok: false, error: 'consent' });
   const id = L.idOf(email);
   const old = await IW.iwStore.get(id);
@@ -37,12 +43,17 @@ module.exports = async (req, res) => {
           html: '<p>Hallo,</p><p>du hast bereits Zugang zur täglichen Tagesausgabe von Intelligenz Welt. Bitte bestätige jetzt die zusätzliche Anmeldung zum Wochenrückblick:</p><p><a href="' + link + '">Wochenrückblick bestätigen</a></p><p>Der Link ist 48 Stunden gültig. Wenn du die Anmeldung nicht angefordert hast, ignoriere diese E-Mail, es passiert nichts.</p><p style="color:#666;font-size:12px">Versand über Resend (PLUS FIVE FIVE, Inc., USA). <a href="' + IW.SITE_IW + '/datenschutz">Datenschutz</a> · <a href="' + IW.SITE_IW + '/impressum">Impressum</a></p>'
         });
       }
+    } else {
+      await Restore.send('iw',email,req);
     }
     return L.json(res, 200, { ok: true }); // keine Enumeration
   }
   const nl = b.nl === true; // separate, optional weekly opt-in
   const rec = { email, source: 'iw', signupAt: new Date().toISOString(), signupIp: L.ip(req), textVersion: IW.IW_TEXT_VERSION, nlOptIn: nl, confirmedAt: null, confirmIp: null, unsubscribedAt: null };
-  await IW.iwStore.put(id, rec);
+  if (!await Restore.reserveFreshConsent(IW.iwStore,id,rec)) {
+    if (b.nl !== true) await Restore.send('iw',email,req);
+    return L.json(res,200,{ok:true});
+  }
   const t = L.token('doi-iw', id, 48 * 3600);
   const link = L.apiUrl('/lw/api/confirm?s=iw&t=' + encodeURIComponent(t));
   await L.sendMail({

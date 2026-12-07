@@ -1,5 +1,6 @@
 'use strict';
 const L = require('../_lw');
+const Restore = require('./daily-restore');
 // POST {email, consent:true, website:''}  ->  DOI mail only. No PDF before confirmation.
 module.exports = async (req, res) => {
   if (L.cors(req, res)) return;
@@ -8,6 +9,11 @@ module.exports = async (req, res) => {
   if (b.website) return L.json(res, 200, { ok: true }); // honeypot, tell bots nothing
   const email = L.norm(b.email);
   if (!L.validEmail(email)) return L.json(res, 400, { ok: false, error: 'email' });
+  // A restoration request is never an opt-in; unrelated fields are ignored.
+  if (b.restore === true) {
+    await Restore.send('kifb',email,req);
+    return L.json(res, 200, { ok: true });
+  }
   if (b.consent !== true) return L.json(res, 400, { ok: false, error: 'consent' });
   const id = L.idOf(email);
   const old = await L.store.get(id);
@@ -38,12 +44,17 @@ module.exports = async (req, res) => {
           html: '<p>Hallo,</p><p>du erhältst bereits den KI-Tagesbericht des KI Fachblatts. Bitte bestätige jetzt die zusätzliche Anmeldung zum Wochenrückblick:</p><p><a href="' + link + '">Wochenrückblick bestätigen</a></p><p>Der Link ist 48 Stunden gültig. Wenn du die Anmeldung nicht angefordert hast, ignoriere diese E-Mail, es passiert nichts.</p><p style="color:#666;font-size:12px">Versand über Resend (PLUS FIVE FIVE, Inc., USA). <a href="' + L.SITE + '/datenschutz">Datenschutz</a> · <a href="' + L.SITE + '/impressum">Impressum</a></p>'
         });
       }
+    } else {
+      await Restore.send('kifb',email,req);
     }
     return L.json(res, 200, { ok: true }); // same answer, no enumeration
   }
   const nl = b.nl === true; // separate, optional weekly opt-in (own checkbox)
   const rec = { email, signupAt: new Date().toISOString(), signupIp: L.ip(req), textVersion: L.TEXT_VERSION, nlOptIn: nl, confirmedAt: null, confirmIp: null, unsubscribedAt: null };
-  await L.store.put(id, rec);
+  if (!await Restore.reserveFreshConsent(L.store,id,rec)) {
+    if (b.nl !== true) await Restore.send('kifb',email,req);
+    return L.json(res,200,{ok:true});
+  }
   const t = L.token('doi', id, 48 * 3600);
   const link = L.apiUrl('/lw/api/confirm?t=' + encodeURIComponent(t));
   await L.sendMail({

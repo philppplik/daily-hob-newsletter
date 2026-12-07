@@ -90,10 +90,11 @@ test('weekly add-on: confirmed reader gets scoped weekly DOI; guards, throttle, 
   let rec = await L.store.get(id);
   assert.equal(rec.nlOptIn, false, 'legacy state: no weekly opt-in');
   const proof = { confirmedAt: rec.confirmedAt, confirmIp: rec.confirmIp, signupAt: rec.signupAt, textVersion: rec.textVersion };
-  // 2) plain re-signup: silent no-op, no mail
+  // 2) plain re-signup: only a temporary access link, no new lead or proof.
   L.sendMail.last = null;
   r = rs(); await sub(mk('POST', '/api/subscribe', { email: em, consent: true }), r); assert.equal(r.statusCode, 200);
-  assert.equal(L.sendMail.last, null, 'plain re-signup stays a silent no-op');
+  assert.match(L.sendMail.last.subject, /Zugangslink/);
+  assert.deepStrictEqual(await L.store.get(id), rec, 'existing consent record is untouched');
   // 3) re-signup with weekly box: scoped weekly DOI, record untouched before confirm
   r = rs(); await sub(mk('POST', '/api/subscribe', { email: em, consent: true, nl: true }), r); assert.equal(r.statusCode, 200);
   mail = L.sendMail.last; assert.ok(mail, 'weekly DOI sent');

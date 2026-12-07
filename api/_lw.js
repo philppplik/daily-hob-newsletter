@@ -144,6 +144,27 @@ const storeFor = (prefix) => ({
     if (!r.ok) throw new Error('store putCas ' + r.status);
     return true;
   },
+  // Create an exact record without overwriting an existing pathname.
+  async putIfAbsent(id, rec) {
+    if (process.env.LW_STORE === 'memory') {
+      const k = prefix + id;
+      if (mem.has(k)) return false;
+      mem.set(k, JSON.parse(JSON.stringify(rec))); memEtag.set(k, 1); return true;
+    }
+    const r = await fetch('https://blob.vercel-storage.com/' + prefix + id + '.json', {
+      method: 'PUT',
+      headers: { ...blobAuth(), 'x-vercel-blob-access': 'private', 'x-add-random-suffix': '0', 'x-allow-overwrite': '0', 'x-content-type': 'application/json' },
+      body: JSON.stringify(rec)
+    });
+    if (r.status === 409 || r.status === 412) return false;
+    if (!r.ok) {
+      // Blob's SDK has also reported a pathname collision as a JSON 400.
+      // Check for presence without ever overwriting; otherwise treat as provider error.
+      if ((r.status === 400 || r.status === 403) && await this.getWithEtag(id)) return false;
+      throw new Error('store putIfAbsent ' + r.status);
+    }
+    return true;
+  },
   async put(id, rec) {
     if (process.env.LW_STORE === 'memory') { mem.set(prefix + id, JSON.parse(JSON.stringify(rec))); memEtag.set(prefix + id, (memEtag.get(prefix + id) || 0) + 1); return; }
     const r = await fetch('https://blob.vercel-storage.com/' + prefix + id + '.json', {

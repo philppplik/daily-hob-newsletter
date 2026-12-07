@@ -6,7 +6,7 @@ module.exports = async (req, res) => {
   const q = new URL(req.url, 'http://x').searchParams;
   const id = L.verify('dl-iw', q.get('k'));
   const rec = id && await IW.iwStore.get(id);
-  if (!rec || !rec.confirmedAt || rec.unsubscribedAt) return L.redirect(res, IW.SITE_IW + '/tagesbericht-anmelden');
+  if (!rec || !rec.confirmedAt || rec.unsubscribedAt || rec.disabledAt || rec.disabled===true) return L.redirect(res, IW.SITE_IW + '/tagesbericht-anmelden');
   const d = q.get('d');
   const hit = /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? { date: d, buf: await IW.fetchIwReport(d) } : await IW.latestIwReport();
   if (!hit || !hit.buf) return L.redirect(res, IW.SITE_IW + '/tagesbericht-anmelden?e=nopdf');

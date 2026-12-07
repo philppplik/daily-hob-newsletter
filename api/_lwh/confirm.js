@@ -2,6 +2,7 @@
 const L = require('../_lw');
 const IW = require('../_iw/iwlib');
 const FA = require('../_fa/falib');
+const Restore = require('./daily-restore');
 // GET ?t=<doi token>[&s=tk|atlas|iw] -> mark confirmed, redirect to the thank-you page with a download token in the URL fragment.
 // IW laeuft mit eigenen Records (optin-iw/), eigenen Token-Zwecken (doi-iw/dl-iw) und eigener Site.
 // FA: reines Newsletter-Produkt (Wochenrueckblick), eigene Records (optin-fa/).
@@ -29,6 +30,7 @@ module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const t = url.searchParams.get('t');
   const s = url.searchParams.get('s');
+  if (s === 'restore-iw' || s === 'restore-kifb') return Restore.redeem(s.slice(8),req,res);
   if (s === 'fa') {
     const id = L.verify('doi-fa', t);
     if (!id) return L.redirect(res, FA.SITE_FA + '/newsletter-bestaetigt/?e=1');
