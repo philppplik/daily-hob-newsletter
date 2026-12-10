@@ -8,7 +8,8 @@ const handlers = {
   tksub: require('../_lwh/tksub'),
   unsub: require('../_lwh/unsub'),
   upload: require('../_lwh/upload'),
-  confirm: require('../_lwh/confirm')
+  confirm: require('../_lwh/confirm'),
+  szsub: require('../_sz/szsub')
 };
 module.exports = async (req, res) => {
   const h = handlers[req.query && req.query.action];
