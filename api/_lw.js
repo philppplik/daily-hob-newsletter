@@ -9,6 +9,7 @@ const TEXT_VERSION = 'lw-2026-10-24-v4'; // Einwilligungstext Baustein 6.1 v3: +
 const SITE = process.env.SITE_URL || 'https://kifachblatt.de';
 const SITE_IW = process.env.IW_SITE_URL || 'https://intelligenz-welt.de';
 const SITE_FA = process.env.FA_SITE_URL || 'https://finanz-adjust.de';
+const SITE_SZ = process.env.SZ_SITE_URL || 'https://schulzukunft.wasmer.app';
 const API = process.env.API_URL || '';
 // Link-Builder fuer oeffentliche Routen: funktioniert mit API_URL als Bare-Host
 // ('https://x.vercel.app'), mit Legacy-Form mit Trailing-/lw ('https://x.vercel.app/lw',
@@ -194,7 +195,7 @@ async function sendMail({ to, subject, html, text, headers, from, replyTo }) {
 
 function cors(req, res) {
   const o = req.headers.origin;
-  if (o === SITE || o === SITE.replace('://', '://www.') || o === SITE_IW || o === SITE_IW.replace('://', '://www.') || o === SITE_FA || o === SITE_FA.replace('://', '://www.')) res.setHeader('access-control-allow-origin', o);
+  if (o === SITE || o === SITE.replace('://', '://www.') || o === SITE_IW || o === SITE_IW.replace('://', '://www.') || o === SITE_FA || o === SITE_FA.replace('://', '://www.') || o === SITE_SZ || o === SITE_SZ.replace('://', '://www.')) res.setHeader('access-control-allow-origin', o);
   res.setHeader('vary', 'origin');
   res.setHeader('access-control-allow-methods', 'POST, OPTIONS');
   res.setHeader('access-control-allow-headers', 'content-type');
@@ -348,4 +349,4 @@ function reportDate(value) {
   const day = new Date(value + 'T00:00:00Z');
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0,10) === value ? value : '';
 }
-module.exports = { reportDate, storeFor, apiUrl, weeklyTopic, weeklySegmentId, topicSubscribe, topicList, contactGet, segmentJoin, ensureContact, SITE_IW, SITE_FA, segmentId, ATLAS_TEXT_VERSION, ATLAS_VERSION, atlasPath, fetchAtlas, TK_TEXT_VERSION, TK_VERSION, toolkitPath, fetchToolkit, sign, adminOk, reportPath, fetchReport, latestReport, addToSegment, TEXT_VERSION, SITE, API, idOf, norm, validEmail, token, verify, store, sendMail, cors, json, redirect, ip, readBody };
+module.exports = { reportDate, storeFor, apiUrl, weeklyTopic, weeklySegmentId, topicSubscribe, topicList, contactGet, segmentJoin, ensureContact, SITE_IW, SITE_FA, SITE_SZ, segmentId, ATLAS_TEXT_VERSION, ATLAS_VERSION, atlasPath, fetchAtlas, TK_TEXT_VERSION, TK_VERSION, toolkitPath, fetchToolkit, sign, adminOk, reportPath, fetchReport, latestReport, addToSegment, TEXT_VERSION, SITE, API, idOf, norm, validEmail, token, verify, store, sendMail, cors, json, redirect, ip, readBody };
