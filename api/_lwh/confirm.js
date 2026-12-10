@@ -2,6 +2,7 @@
 const L = require('../_lw');
 const IW = require('../_iw/iwlib');
 const FA = require('../_fa/falib');
+const SZ = require('../_sz/szlib');
 const Restore = require('./daily-restore');
 // GET ?t=<doi token>[&s=tk|atlas|iw] -> mark confirmed, redirect to the thank-you page with a download token in the URL fragment.
 // IW laeuft mit eigenen Records (optin-iw/), eigenen Token-Zwecken (doi-iw/dl-iw) und eigener Site.
@@ -39,6 +40,17 @@ module.exports = async (req, res) => {
     if (!rec) return L.redirect(res, FA.SITE_FA + '/newsletter-bestaetigt/?e=1');
     if (!rec.confirmedAt) { const m = await FA.faStore.mutateCas(id, (r) => { r.confirmedAt = r.confirmedAt || new Date().toISOString(); r.confirmIp = L.ip(req); r.unsubscribedAt = null; }); await syncWeekly(L, (m.ok ? m.rec : rec), 'fa'); } // Wochenrueckblick-Eligibility kommt aus dem eigenen Record (nlOptIn), kein Resend-Segment
     return L.redirect(res, FA.SITE_FA + '/newsletter-bestaetigt/');
+  }
+  if (s === 'sz') {
+    // Schulzukunft-Newsletter (in Vorbereitung): eigene Records (optin-sz/), reine
+    // DOI-Bestaetigung. Kein Provider-Sync und kein Weekly-Dispatch, solange es keinen
+    // SZ-Versand gibt; Eligibility kaeme spaeter aus dem eigenen Record (nlOptIn).
+    const id = L.verify('doi-sz', t);
+    if (!id) return L.redirect(res, SZ.SITE_SZ + '/newsletter-bestaetigt/?e=1');
+    const rec = await SZ.szStore.get(id);
+    if (!rec) return L.redirect(res, SZ.SITE_SZ + '/newsletter-bestaetigt/?e=1');
+    if (!rec.confirmedAt) { await SZ.szStore.mutateCas(id, (r) => { r.confirmedAt = r.confirmedAt || new Date().toISOString(); r.confirmIp = L.ip(req); r.unsubscribedAt = null; }); }
+    return L.redirect(res, SZ.SITE_SZ + '/newsletter-bestaetigt/');
   }
   if (s === 'iw') {
     // Weekly add-on DOI (IW): nur Weekly-Felder, Tagesausgabe-Nachweis bleibt unangetastet.
