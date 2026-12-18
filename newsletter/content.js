@@ -94,7 +94,15 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const to = berlinClockUtc(dayStr(0), '09:00');
   const from = berlinClockUtc(dayStr(-7), '09:00');
   let week = all.filter((i) => i.ts >= from && i.ts < to);
-  if (cfg.ownOnly) week = week.filter((i) => i.url.startsWith(cfg.site));
+  if (cfg.newestFirst) {
+    const origin = new URL(cfg.site).origin;
+    week = week.filter((i) => {
+      try {
+        const u = new URL(i.url);
+        return u.origin === origin && !u.username && !u.password && !u.hash;
+      } catch { return false; }
+    });
+  } else if (cfg.ownOnly) week = week.filter((i) => i.url.startsWith(cfg.site));
   if (cfg.allowPath) week = week.filter((i) => cfg.allowPath.test(new URL(i.url).pathname));
   week.sort((a, b) => b.ts - a.ts);
   // Editorial pools: preferred (daily analyses / own articles) first, the rest only fills.
@@ -105,8 +113,20 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
     if (cfg.preferBeforeHour != null && parseInt(hourFmt.format(new Date(i.ts)), 10) < cfg.preferBeforeHour) return true;
     return false;
   };
-  const pref = week.filter(isPref);
-  const rest0 = week.filter((i) => !isPref(i));
+  if (cfg.newestFirst) {
+    // Deduplicate canonical article paths after sorting, keeping the newest item.
+    const paths = new Set();
+    week = week.filter((i) => {
+      const u = new URL(i.url);
+      const path = u.pathname.replace(/\/$/, '');
+      if (paths.has(path)) return false;
+      paths.add(path);
+      i.url = u.origin + u.pathname;
+      return true;
+    });
+  }
+  const pref = cfg.newestFirst ? [] : week.filter(isPref);
+  const rest0 = cfg.newestFirst ? week : week.filter((i) => !isPref(i));
   const ordered = pref.concat(rest0);
   // Primary: newest preferred item per Berlin day first, then preferred by recency, then rest.
   const seenDay = new Set(); const primary = []; const rest = [];
@@ -123,7 +143,7 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const ownImg = (i) => (i.img && i.img.startsWith(cfg.site + '/') ? i.img : null);
   const mapItem = (i, n) => { const img = ownImg(i); return { title: deStale(i.title, i.ts, sendDate), url: utm(cfg, i.url, campaign, 'artikel-' + n), orig: i.url, teaser: deStale(i.teaser, i.ts, sendDate), cat: i.cat, img, imgLabel: img ? cfg.imgLabelDefault || null : null, dayLabel: dayFmt.format(new Date(i.ts)) }; };
   const items = primary.map((i, n) => mapItem(i, n + 1));
-  const moreM = more.map((i, n) => ({ title: i.title, url: utm(cfg, i.url, campaign, 'mehr-' + (n + 1)) }));
+  const moreM = more.map((i, n) => ({ title: cfg.newestFirst ? deStale(i.title, i.ts, sendDate) : i.title, url: utm(cfg, i.url, campaign, 'mehr-' + (n + 1)) }));
   const fromD = new Date(from), toD = new Date(to - 1); // Fensteranfang bis Versandtag (Stichtag 09:00)
   const sameMonth = longFmt.format(fromD).split(' ')[1] === longFmt.format(toD).split(' ')[1];
   const range = sameMonth ? longFmt.format(fromD).split(' ')[0] + '–' + longFmt.format(toD) : longFmt.format(fromD) + '–' + longFmt.format(toD);
