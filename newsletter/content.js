@@ -130,8 +130,23 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const ordered = pref.concat(rest0);
   // Primary: newest preferred item per Berlin day first, then preferred by recency, then rest.
   const seenDay = new Set(); const primary = []; const rest = [];
+  if (cfg.newestFirst && ordered.length) {
+    // The lead is the newest article; two cards sample the week rather than the
+    // same launch. Prefer Wednesday and Monday in Berlin, then Tuesday and the
+    // preceding weekend. Backfill from the same window only if a bucket is empty.
+    primary.push(ordered[0]);
+    const byDay = (day) => ordered.find((i) => !primary.includes(i) && isoDayFmt.format(new Date(i.ts)) === day);
+    const mid = byDay(dayStr(-2)) || byDay(dayStr(-3));
+    const early = byDay(dayStr(-4)) || byDay(dayStr(-5)) || byDay(dayStr(-6)) || byDay(dayStr(-7));
+    const remaining = ordered.filter((i) => i !== ordered[0] && i !== mid && i !== early);
+    for (const card of [mid, early]) {
+      const picked = card || remaining.shift();
+      if (picked && primary.length < cfg.maxItems) primary.push(picked);
+    }
+  }
   for (const i of ordered) {
     const day = isoDayFmt.format(new Date(i.ts));
+    if (primary.includes(i)) continue;
     if (!seenDay.has(day) && primary.length < cfg.maxItems && pref.includes(i)) { seenDay.add(day); primary.push(i); } else rest.push(i);
   }
   for (const i of rest) { if (primary.length >= cfg.maxItems) break; primary.push(i); }
