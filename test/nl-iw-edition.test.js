@@ -55,10 +55,15 @@ test('IW HTML and plaintext share the same data; preview, provider and one-click
   assert.doesNotMatch(p.html, /href="#"|assets\/hero-banner|KONTUR|external\.gif|RESEND_UNSUBSCRIBE_URL/);
   assert.match(p.text, /Wochenanfang/);
   assert.match(p.text, /Abmeldelink nur in der versendeten Ausgabe/);
+  assert.match(p.html, /Einstellungen und Abmeldung sind in dieser Vorschau nicht aktiv/);
+  assert.match(p.html, /href="https:\/\/intelligenz-welt\.de\/newsletter\/"[^>]*>Weiterempfehlen/);
+  assert.match(p.html, /href="mailto:philipp\.l\.paulik@gmail\.com"/);
+  assert.match(p.html, /© \d{4} Intelligenz Welt/);
   const tx = render({ ...model, unsubUrl: 'https://api.example.test/lw/api/nlunsub?site=iw&t=test' });
   assert.match(tx.html, /href="https:\/\/api\.example\.test\/lw\/api\/nlunsub\?site=iw&amp;t=test"/);
   const broadcast = render({ ...model, unsubUrl: '{{{RESEND_UNSUBSCRIBE_URL}}}' });
-  assert.match(broadcast.html, /href="\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}"/);
+  assert.equal((broadcast.html.match(/href="\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}"/g) || []).length, 2);
+  assert.equal((tx.html.match(/\/nlunsub\?/g) || []).length, 1);
   assert.throws(() => render({ ...model, unsubUrl: 'javascript:void(0)' }), /Invalid IW unsubscribe/);
   const m = { ...model, more: [{ title: 'Fremdlink', url: 'https://example.test/foo' }] };
   assert.doesNotMatch(render(m).html, /example\.test|Fremdlink/);
