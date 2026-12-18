@@ -66,8 +66,23 @@ function renderIw({ cfg, subject, preheader, weekLabel, items = [], more = [], u
   const extra = modelLink ? row(label(cfg.extra.label) + `<p style="margin:0 0 8px;${muted}" class="dm-muted">${esc(cfg.extra.text)}</p>` + link(modelLink, cfg.extra.cta + ' →', `font:700 14px/20px ${FONT};${accentText}`, 'dm-accent'), 'padding:22px 28px;background:#EDF3FD', 'mobile-pad dm-soft') : '';
   const consent = 'Du erhältst diese E-Mail, weil du deine Anmeldung zum IW-Wochenrückblick bestätigt hast.';
   const unsubText = 'Abmeldelink nur in der versendeten Ausgabe.';
-  const legalStyle = `color:#525866;text-decoration:underline`;
-  const footer = row(brand(28) + `<p style="margin:10px 0 7px;font:12px/18px ${FONT};color:#525866" class="dm-muted">${consent}</p><p style="margin:0 0 7px;font:12px/18px ${FONT};color:#525866" class="dm-muted">${unsubscribe ? link(unsubscribe, 'Abmelden', legalStyle, 'dm-muted') : unsubText} &middot; ${link(site + '/impressum/', 'Impressum', legalStyle, 'dm-muted')} &middot; ${link(site + '/datenschutz/', 'Datenschutz', legalStyle, 'dm-muted')}</p><p style="margin:0;font:12px/18px ${FONT};color:#525866" class="dm-muted">${esc(cfg.name)} ist ein Angebot von ${esc(POSTAL)}</p>`,
+  const contact = 'philipp.l.paulik@gmail.com'; // published IW imprint
+  const recommend = site + '/newsletter/';
+  const imprint = site + '/impressum/';
+  const privacy = site + '/datenschutz/';
+  const preferences = unsubscribe === UNSUB ? UNSUB : null;
+  const copyright = '© ' + new Date().getUTCFullYear() + ' Intelligenz Welt';
+  const legalStyle = 'color:#525866;text-decoration:underline';
+  const small = `font:12px/19px ${FONT};color:#525866;text-align:center`;
+  const nav = [preferences ? link(preferences, 'Einstellungen', legalStyle, 'dm-muted') : 'Einstellungen',
+    unsubscribe ? link(unsubscribe, 'Abmelden', legalStyle, 'dm-muted') : 'Abmelden',
+    link(recommend, 'Weiterempfehlen', legalStyle, 'dm-muted')].join(' &nbsp;·&nbsp; ');
+  const footer = row(`<p style="margin:0 0 12px;${small}" class="dm-muted">${nav}</p>` +
+    (!unsubscribe ? `<p style="margin:0 0 10px;${small}" class="dm-muted">Einstellungen und Abmeldung sind in dieser Vorschau nicht aktiv.</p>` : '') +
+    `<div class="dm-border" style="border-top:1px solid #E2E0D8;padding-top:14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center">${brand(28)}</td></tr></table>` +
+    `<p style="margin:10px 0 6px;${small}" class="dm-muted"><strong>${link(imprint, 'Impressum', legalStyle, 'dm-muted')}</strong><br>${esc(cfg.name)} · ${esc(POSTAL)}<br>Kontakt: ${link('mailto:' + contact, contact, legalStyle, 'dm-muted')}<br>Verantwortlich: Philipp Paulik</p>` +
+    `<p style="margin:0 0 6px;${small}" class="dm-muted">Deine E-Mail-Adresse verwenden wir zur Verwaltung deines Abos und für den Versand. ${link(privacy, 'Datenschutz', legalStyle, 'dm-muted')}</p>` +
+    `<p style="margin:0 0 4px;${small}" class="dm-muted">${consent}</p><p style="margin:0;${small}" class="dm-muted">${copyright}</p></div>`,
     'padding:20px 28px;background:#F6F5F1;border-top:1px solid #E2E0D8', 'mobile-pad dm-outer dm-border');
   const css = `body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}table,td{mso-table-lspace:0pt;mso-table-rspace:0pt}img{-ms-interpolation-mode:bicubic}a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}
 @media only screen and (max-width:620px){.email-container{width:100%!important;max-width:100%!important}.stack-col{display:block!important;width:100%!important;padding:0 0 12px!important}.stack-col:last-child{padding-bottom:0!important}.fluid-img{width:100%!important;max-width:100%!important;height:auto!important}.mobile-pad{padding-left:18px!important;padding-right:18px!important}.hero-h1{font-size:24px!important;line-height:30px!important}}
@@ -77,7 +92,7 @@ function renderIw({ cfg, subject, preheader, weekLabel, items = [], more = [], u
   const text = [subject, weekLabel, cfg.intro, ...main.map((i) => [i.title, i.teaser, i.url].filter(Boolean).join('\n')),
     ...(other.length ? [cfg.moreLabel + '\n' + other.map((i) => '- ' + i.title + '\n  ' + i.url).join('\n')] : []),
     ...(modelLink ? [cfg.extra.label + ': ' + cfg.extra.text + '\n' + modelLink] : []), consent,
-    [unsubscribe ? 'Abmelden: ' + unsubscribe : unsubText, 'Impressum: ' + site + '/impressum/', 'Datenschutz: ' + site + '/datenschutz/', cfg.name + ' ist ein Angebot von ' + POSTAL].join('\n')].join('\n\n');
+    [preferences ? 'Einstellungen: ' + preferences : '', unsubscribe ? 'Abmelden: ' + unsubscribe : unsubText, 'Weiterempfehlen: ' + recommend, 'Impressum: ' + imprint, cfg.name + ' · ' + POSTAL, 'Kontakt: ' + contact, 'Verantwortlich: Philipp Paulik', 'Datenschutz: ' + privacy, copyright].filter(Boolean).join('\n')].join('\n\n');
   return { html, text };
 }
 module.exports = { iwAutoConfig, iwIssueModel, renderIw };
