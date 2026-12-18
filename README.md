@@ -68,3 +68,25 @@ Vor dem ersten echten Versand: HTML-Preview per `dry=1&format=html` prüfen und 
 
 
 <!-- redeploy 2026-11-19 17:40 CET: activate curated URLs + require gate -->
+
+## Intelligenz Welt welcome email
+
+Only a newly completed IW weekly opt-in can trigger the welcome email. The
+first IW double-opt-in and the separate weekly add-on each have a single CAS
+winner. Daily-only subscribers, old confirmations, link replays, and opt-outs
+are excluded. No contact import or changes to other sites are required.
+
+- `IW_WELCOME_RESEND_API_KEY`: a sensitive, domain-restricted Send-only key for
+  `intelligenz-welt.de`. Set it only in the production environment of this
+  project. This code never uses the shared `RESEND_API_KEY` for the welcome email.
+- `IW_WELCOME_ENABLED=1`: opt-in release switch; unset or `0` means off. The
+  global `LW_MAIL=dry` mode also prevents dispatch. Redeploy after any change.
+- The visible unsubscribe link and the one-click headers use the established IW
+  weekly unsubscribe handler. They do not alter consent for the daily report.
+- The record is claimed before the request; provider idempotency is additional
+  protection, not a substitute for the persisted claim. `attempting` and
+  `needs_review` must never be automatically retried. Checking Resend Logs is
+  read-only. A provider acceptance proves acceptance, not delivery.
+- Test without using live records: `node --test test/*.test.js`. A layout-only
+  email may be reviewed with the unsubscribe link rendered as inert text; it is
+  not a live unsubscribe test. A real click test needs isolated test storage.

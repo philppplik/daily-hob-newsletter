@@ -4,6 +4,7 @@ const IW = require('../_iw/iwlib');
 const FA = require('../_fa/falib');
 const SZ = require('../_sz/szlib');
 const Restore = require('./daily-restore');
+const welcomeIW = require('../../newsletter/iw-welcome');
 // GET ?t=<doi token>[&s=tk|atlas|iw] -> mark confirmed, redirect to the thank-you page with a download token in the URL fragment.
 // IW laeuft mit eigenen Records (optin-iw/), eigenen Token-Zwecken (doi-iw/dl-iw) und eigener Site.
 // FA: reines Newsletter-Produkt (Wochenrueckblick), eigene Records (optin-fa/).
@@ -67,7 +68,11 @@ module.exports = async (req, res) => {
         r.nlOptIn = true;
         if (!r.nlOptInConfirmedAt) { r.nlOptInConfirmedAt = new Date().toISOString(); r.nlConfirmIp = L.ip(req); r.nlTextVersion = IW.IW_TEXT_VERSION; }
       });
-      if (mIwNl.ok) { await syncWeekly(L, mIwNl.rec, 'iw'); return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?nl=1'); }
+      if (mIwNl.ok) {
+        await syncWeekly(L, mIwNl.rec, 'iw');
+        await welcomeIW.deliverFresh({ L, store: IW.iwStore, id: idIwNl, rec: mIwNl.rec });
+        return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?nl=1');
+      }
       const curIwNl = mIwNl.rec || await IW.iwStore.get(idIwNl);
       if (curIwNl && curIwNl.confirmedAt && !curIwNl.unsubscribedAt && curIwNl.nlOptIn === true) return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?nl=1');
       return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?e=1');
@@ -76,7 +81,16 @@ module.exports = async (req, res) => {
     if (!id) return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?e=1');
     const rec = await IW.iwStore.get(id);
     if (!rec) return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt?e=1');
-    if (!rec.confirmedAt) { const m = await IW.iwStore.mutateCas(id, (r) => { r.confirmedAt = r.confirmedAt || new Date().toISOString(); r.confirmIp = L.ip(req); r.unsubscribedAt = null; }); await syncWeekly(L, (m.ok ? m.rec : rec), 'iw'); } // Weekly-Sync nur bei separatem nlOptIn
+    if (!rec.confirmedAt) {
+      const m = await IW.iwStore.mutateCas(id, (r) => {
+        if (r.confirmedAt || r.unsubscribedAt) return false; // replay/concurrent DOI or a previous opt-out
+        r.confirmedAt = new Date().toISOString(); r.confirmIp = L.ip(req); r.unsubscribedAt = null;
+      });
+      if (m.ok) {
+        await syncWeekly(L, m.rec, 'iw'); // only with the separate weekly opt-in
+        await welcomeIW.deliverFresh({ L, store: IW.iwStore, id, rec: m.rec });
+      }
+    }
     const dl = L.token('dl-iw', id, 0);
     return L.redirect(res, IW.SITE_IW + '/tagesbericht-bestaetigt#k=' + dl + (d ? '&d=' + d : '')); // Fragment: geht nicht an Server oder Logs
   }
