@@ -3,6 +3,7 @@ process.env.LW_SECRET = 'x'.repeat(40);
 process.env.LW_STORE = 'memory';
 process.env.LW_MAIL = 'dry';
 process.env.IW_MAIL_FROM = 'Intelligenz Welt <iw@example.test>';
+process.env.NL_TOPIC_ID_IW = 'topic-iw-test';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { SITES } = require('../newsletter/config');
@@ -24,15 +25,16 @@ const fixture = mkFeed(
   item('Zweitneuester Artikel', host + '/artikel/zwei/', 'Fri, 18 Dec 2026 08:40:00 +0100', 'https://cdn.example.test/external.gif'),
   item('Dublette', host + '/news/neu', 'Fri, 18 Dec 2026 08:30:00 +0100'),
   latest,
-  item('Dritter Artikel', host + '/artikel/drei/', 'Fri, 18 Dec 2026 08:25:00 +0100')
+  item('Wochenmitte', host + '/artikel/mitte/', 'Wed, 16 Dec 2026 08:25:00 +0100'),
+  item('Wochenanfang', host + '/artikel/anfang-montag/', 'Mon, 14 Dec 2026 12:00:00 +0100')
 );
 const fetchFixture = async () => ({ ok: true, text: async () => fixture });
 
 test('IW auto fills slots newest first, dedupes article paths, uses same-origin and the half-open Berlin window', async () => {
   const w = await content.fetchWeek(cfg, date, fetchFixture);
-  assert.deepEqual(w.items.map(i => i.title), ['Neuester & eigener Bericht', 'Zweitneuester Artikel', 'Dritter Artikel']);
-  assert.equal(w.total, 4);
-  assert.deepEqual(w.more.map(i => i.title), ['Genau am Anfang']);
+  assert.deepEqual(w.items.map(i => i.title), ['Neuester & eigener Bericht', 'Wochenmitte', 'Wochenanfang']);
+  assert.equal(w.total, 5);
+  assert.deepEqual(w.more.map(i => i.title), ['Zweitneuester Artikel', 'Genau am Anfang']);
   assert.match(w.items[0].url, /^https:\/\/intelligenz-welt\.de\/news\/neu\/\?utm_source=iw-newsletter&/);
   assert.equal(w.items[0].img, host + '/assets/neu.jpg');
   assert.equal(w.items[1].img, null);
@@ -51,7 +53,7 @@ test('IW HTML and plaintext share the same data; preview, provider and one-click
   assert.equal((p.html.match(/apple-touch-icon\.png/g) || []).length, 2);
   assert.equal((p.html.match(/<img /g) || []).length, 3);
   assert.doesNotMatch(p.html, /href="#"|assets\/hero-banner|KONTUR|external\.gif|RESEND_UNSUBSCRIBE_URL/);
-  assert.match(p.text, /Dritter Artikel/);
+  assert.match(p.text, /Wochenanfang/);
   assert.match(p.text, /Abmeldelink nur in der versendeten Ausgabe/);
   const tx = render({ ...model, unsubUrl: 'https://api.example.test/lw/api/nlunsub?site=iw&t=test' });
   assert.match(tx.html, /href="https:\/\/api\.example\.test\/lw\/api\/nlunsub\?site=iw&amp;t=test"/);
@@ -70,6 +72,7 @@ test('IW auto uses authenticated dry preview; curation and dispatch retain separ
   t.mock.method(L, 'sendMail', async () => { throw new Error('unexpected mail'); });
   delete process.env.NL_DISPATCH_ENABLED;
   delete process.env.NL_CAS_VERIFIED;
+  delete process.env.NL_IW_AUTO_SEND_ENABLED;
   const call = async (method, params, auth = true) => {
     const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(v) { this.body = v; } };
     await handler({ method, url: '/lw/api/nlweekly?site=iw&date=' + date + params, headers: auth ? { 'x-lw-auth': L.sign('nl:iw:' + date) } : {} }, res);
@@ -83,11 +86,33 @@ test('IW auto uses authenticated dry preview; curation and dispatch retain separ
   assert.match(p.body, /Leitartikel lesen/);
   process.env.NL_REQUIRE_CURATED = '1';
   const cur = await call('POST', '');
-  assert.equal(JSON.parse(cur.body).error, 'needs-curation');
-  delete process.env.NL_REQUIRE_CURATED;
+  assert.equal(JSON.parse(cur.body).error, 'iw-auto-send-disabled');
+  process.env.NL_IW_AUTO_SEND_ENABLED = '1';
   const send = await call('POST', '');
   assert.equal(JSON.parse(send.body).error, 'dispatch-disabled');
   process.env.NL_IW_AUTO_TEMPLATE = '0';
+  assert.equal(JSON.parse((await call('POST', '')).body).error, 'needs-curation');
+  delete process.env.NL_REQUIRE_CURATED;
   assert.doesNotMatch((await call('GET', '&dry=1&format=html')).body, /Leitartikel lesen/);
+  assert.equal((await call('POST', '&dry=1&readiness=1')).statusCode, 400);
+  assert.equal((await call('GET', '&dry=1&readiness=1&probe=1')).statusCode, 400);
+  const addr = 'iw-fixture@example.test';
+  const id = L.idOf(addr);
+  const { iwStore } = require('../api/_iw/iwlib');
+  await iwStore.put(id, { email: addr, nlOptIn: true, confirmedAt: '2026-12-01', nlSync: { state: 'unknown', consentAt: '2026-12-01' } });
+  t.mock.method(L, 'contactGet', async (s) => ({ exists: s === addr }));
+  t.mock.method(L, 'topicList', async () => ({ topics: [{id: 'topic-iw-test', subscription: 'opt_out'}] }));
+  t.mock.method(L, 'topicSubscribe', async () => { throw new Error('unexpected consent change'); });
+  process.env.NL_CURATED_URL_IW = 'https://example.test/obsolete.json';
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ items: [{url: 'https://intelligenz-welt.de/artikel/obsolete/'}] }) }));
+  const inspected = await call('GET', '&dry=1&readiness=1');
+  const rd = JSON.parse(inspected.body);
+  assert.equal(rd.feedArticlesInWindow, 7);
+  assert.equal(rd.selected, 0);
+  assert.equal(rd.legacyCuration.selected, 0);
+  assert.deepEqual(rd.providerStates, {'unknown:opt_out': 1});
+  assert.doesNotMatch(inspected.body, /iw-fixture|topic-iw-test/);
+  assert.equal((await iwStore.get(id)).nlSync.state, 'unknown');
+  assert.equal(L.topicSubscribe.mock.callCount(), 0);
   assert.equal(L.sendMail.mock.callCount(), 0);
 });
