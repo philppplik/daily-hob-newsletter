@@ -10,6 +10,7 @@ const content = require('../../newsletter/content');
 const core = require('../../newsletter/core');
 const dispatch = require('../../newsletter/dispatch');
 const { render } = require('../../newsletter/template');
+const { iwAutoConfig, iwIssueModel } = require('../../newsletter/iw-edition');
 
 const STORES = {
   kifb: () => L.store,
@@ -29,8 +30,10 @@ const codeOf = (e, prefix) => {
 
 module.exports = async (req, res) => {
   const q = new URL(req.url, 'http://x').searchParams;
-  const cfg = SITES[String(q.get('site') || '').toLowerCase()];
-  if (!cfg) return L.json(res, 400, { ok: false, error: 'site' });
+  const base = SITES[String(q.get('site') || '').toLowerCase()];
+  if (!base) return L.json(res, 400, { ok: false, error: 'site' });
+  const auto = base.key === 'iw' && process.env.NL_IW_AUTO_TEMPLATE === '1';
+  const cfg = auto ? iwAutoConfig(base) : base;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
   const got = req.headers['x-lw-auth'];
   if (!L.adminOk(got, 'nl:' + cfg.key + ':' + date)) return L.json(res, 401, { ok: false });
@@ -53,8 +56,8 @@ module.exports = async (req, res) => {
   // nl-curated/<site>-<date>.json at a stable blob URL selects/orders/re-images ONLY
   // this week's feed URLs - it can never inject foreign links, secrets or recipients.
   const { applyCurated } = require('../../newsletter/curated');
-  const curatedUrl = process.env['NL_CURATED_URL_' + cfg.key.toUpperCase()] || '';
-  let curatedState = curatedUrl ? 'missing' : 'off';
+  const curatedUrl = !auto && process.env['NL_CURATED_URL_' + cfg.key.toUpperCase()] || '';
+  let curatedState = auto ? 'automatic' : curatedUrl ? 'missing' : 'off';
   let curatedSkipped = [];
   let week = await content.fetchWeek(cfg, date);
   if (curatedUrl) {
@@ -73,8 +76,8 @@ module.exports = async (req, res) => {
   }
   if (week.items.length < 3) return L.json(res, 200, { ok: false, error: 'thin-content', items: week.items.length });
   if (req.method === 'POST' && q.get('dry') !== '1' && !cfg.from) return L.json(res, 503, { ok: false, error: 'sender-unresolved', site: cfg.key });
-  const subject = content.subjectFor(cfg, week.items, week.total, week.more.length);
-  const model = { subject, preheader: 'Die Woche vom ' + week.weekLabel.split('· ')[1] + ': ' + week.total + ' Artikel aus ' + cfg.name + '.', weekLabel: week.weekLabel, items: week.items, more: week.more };
+  const model = auto ? iwIssueModel(cfg, week) : { subject: content.subjectFor(cfg, week.items, week.total, week.more.length), preheader: 'Die Woche vom ' + week.weekLabel.split('· ')[1] + ': ' + week.total + ' Artikel aus ' + cfg.name + '.', weekLabel: week.weekLabel, items: week.items, more: week.more };
+  const { subject } = model;
   const cfgExtra = { ...cfg, extra: week.extra };
 
   if (q.get('probe') === '1') {
@@ -86,7 +89,7 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST' || q.get('dry') === '1') {
     if (q.get('format') === 'html') {
       const { render } = require('../../newsletter/template');
-      const { html } = render({ cfg: cfgExtra, subject, preheader: model.preheader, weekLabel: week.weekLabel, items: week.items, more: week.more, unsubUrl: cfg.site + cfg.unsubPage });
+      const { html } = render({ cfg: cfgExtra, subject, preheader: model.preheader, weekLabel: week.weekLabel, items: week.items, more: week.more, unsubUrl: auto ? null : cfg.site + cfg.unsubPage });
       res.statusCode = 200; res.setHeader('content-type', 'text/html; charset=utf-8'); res.setHeader('cache-control', 'no-store');
       return res.end(html);
     }
