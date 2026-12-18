@@ -48,7 +48,7 @@ function itemBlock(cfg, it, first) {
 
 function render({ cfg, subject, preheader, weekLabel, items, more, unsubUrl }) {
   const first = items[0] || { title: subject };
-  if (cfg.key === 'iw' && cfg.layout === 'kontur') return require('./iw-edition').renderIw({ cfg, subject, preheader, weekLabel, items, more, unsubUrl });
+  if (['iw', 'kifb'].includes(cfg.key) && cfg.layout === 'kontur') return require('./iw-edition').renderIw({ cfg, subject, preheader, weekLabel, items, more, unsubUrl });
   const S = cfg.site;
   const head = '<tr><td style="background:#ffffff;border:1px solid #cccccc;border-bottom:0;border-radius:14px 14px 0 0;padding:24px 28px 20px">'
     + masthead(cfg)
