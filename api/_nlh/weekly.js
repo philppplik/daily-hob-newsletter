@@ -28,12 +28,28 @@ const codeOf = (e, prefix) => {
   return m && KNOWN_ERR.includes(m[1]) ? m[1] + '-' + m[2] : prefix + '-error';
 };
 
+async function iwProviderState(rec, topicId) {
+  if (!topicId) return 'unconfigured';
+  let contact;
+  try { contact = await L.contactGet(rec.email); }
+  catch (e) { return codeOf(e, 'contact-read'); }
+  if (contact && contact.notFound) return 'contact-not-found';
+  let list;
+  try { list = await L.topicList(rec.email); }
+  catch (e) { return codeOf(e, 'topic-list'); }
+  if (!list || list.notFound) return 'topic-list-unavailable';
+  const hit = (list.topics || []).find((t) => t && t.id === topicId);
+  if (!hit) return 'topic-absent';
+  return ['opt_in', 'opt_out'].includes(hit.subscription) ? hit.subscription : 'unknown-subscription';
+}
+
 module.exports = async (req, res) => {
   const q = new URL(req.url, 'http://x').searchParams;
   const base = SITES[String(q.get('site') || '').toLowerCase()];
   if (!base) return L.json(res, 400, { ok: false, error: 'site' });
   const auto = base.key === 'iw' && process.env.NL_IW_AUTO_TEMPLATE === '1';
   const cfg = auto ? iwAutoConfig(base) : base;
+  const readiness = q.get('readiness') === '1';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
   const got = req.headers['x-lw-auth'];
   if (!L.adminOk(got, 'nl:' + cfg.key + ':' + date)) return L.json(res, 401, { ok: false });
@@ -41,6 +57,9 @@ module.exports = async (req, res) => {
   // topicstate=1 is a STRICTLY read-only inspection mode. Validate the parameter
   // combination up front, before ANY side-effect branch (storage probe, log read for
   // test sends, real test send) can run: GET + dry=1 only, no probe, no to.
+  if (readiness && (cfg.key !== 'iw' || req.method !== 'GET' || q.get('dry') !== '1' || q.get('probe') === '1' || q.get('to') || q.get('format') || q.get('broadcaststate'))) {
+    return L.json(res, 400, { ok: false, error: 'readiness-conflict' });
+  }
   if ((q.get('topicstate') === '1' || q.get('broadcaststate') === '1') && (req.method !== 'GET' || q.get('dry') !== '1' || q.get('probe') === '1' || q.get('to'))) {
     return L.json(res, 400, { ok: false, error: 'topicstate-conflict' });
   }
@@ -56,22 +75,60 @@ module.exports = async (req, res) => {
   // nl-curated/<site>-<date>.json at a stable blob URL selects/orders/re-images ONLY
   // this week's feed URLs - it can never inject foreign links, secrets or recipients.
   const { applyCurated } = require('../../newsletter/curated');
-  const curatedUrl = !auto && process.env['NL_CURATED_URL_' + cfg.key.toUpperCase()] || '';
+  const configuredCuratedUrl = process.env['NL_CURATED_URL_' + cfg.key.toUpperCase()] || '';
+  // With auto enabled, the old IW curation is read only for diagnosis, never used.
+  const curatedUrl = (!auto || readiness) ? configuredCuratedUrl : '';
+  let comparedCurated = curatedUrl ? 'missing' : 'off';
+  let curatedArticleCount = null;
   let curatedState = auto ? 'automatic' : curatedUrl ? 'missing' : 'off';
   let curatedSkipped = [];
-  let week = await content.fetchWeek(cfg, date);
+  let week;
+  try { week = await content.fetchWeek(cfg, date); }
+  catch (e) {
+    if (readiness) return L.json(res, 503, { ok: false, error: 'source-feed-unreadable', site: cfg.key, date });
+    throw e;
+  }
+  const sourceCount = week.total;
   if (curatedUrl) {
     try {
       const cr = await fetch(curatedUrl + (curatedUrl.includes('?') ? '&' : '?') + 'cache=0', { cache: 'no-store' });
       if (cr.ok) {
-        week = applyCurated(week, await cr.json(), cfg);
-        curatedState = 'applied';
-        curatedSkipped = week.curatedSkipped;
+        const curated = applyCurated(week, await cr.json(), cfg);
+        comparedCurated = 'applied';
+        curatedArticleCount = curated.items.length;
+        if (!auto) {
+          week = curated;
+          curatedState = 'applied';
+          curatedSkipped = week.curatedSkipped;
+        }
       }
-    } catch (e) { curatedState = 'unreadable'; }
+    } catch (e) {
+      comparedCurated = 'unreadable';
+      if (!auto) curatedState = 'unreadable';
+    }
   }
-  // Fail closed: with NL_REQUIRE_CURATED=1 no broadcast leaves without the reviewed selection.
-  if (req.method === 'POST' && q.get('dry') !== '1' && !to && process.env.NL_REQUIRE_CURATED === '1' && curatedState !== 'applied') {
+  const requiresManual = !auto && process.env.NL_REQUIRE_CURATED === '1';
+  if (readiness) {
+    // Account-private checks, read only, without addresses, record IDs or provider IDs.
+    const store = STORES.iw();
+    const el = await core.eligible(cfg, { store });
+    const states = {};
+    for (const r of el.recipients) {
+      const rec = await store.get(r.id);
+      const code = rec ? await iwProviderState(rec, cfg.topicId) : 'record-missing';
+      const key = (r.syncApplied ? 'applied-exact' : (rec && rec.nlSync && rec.nlSync.state) || 'missing') + ':' + code;
+      states[key] = (states[key] || 0) + 1;
+    }
+    const sendConfigured = process.env.NL_IW_AUTO_SEND_ENABLED === '1';
+    return L.json(res, 200, { ok: true, dry: true, site: cfg.key, date,
+      automatic: auto, feedArticlesInWindow: sourceCount, selected: week.items.length, more: week.more.length,
+      legacyCuration: { configured: !!configuredCuratedUrl, state: comparedCurated, selected: curatedArticleCount },
+      senderConfigured: !!cfg.from, audienceConfigured: !!(cfg.segmentId && cfg.topicId), registryConfigured: !!process.env.NL_REGISTRY_URL,
+      sendConfigured, dispatchEnabled: dispatch.dispatchEnabled(), recordCount: el.recordCount, eligible: el.recipients.length, providerStates: states });
+  }
+  // The IW-specific auto mode is an explicit source selection, not a global curation override.
+  // It still cannot send until the separate IW send guard and both existing shared gates pass.
+  if (req.method === 'POST' && q.get('dry') !== '1' && !to && requiresManual && curatedState !== 'applied') {
     return L.json(res, 409, { ok: false, error: 'needs-curation', site: cfg.key, date, curated: curatedState });
   }
   if (week.items.length < 3) return L.json(res, 200, { ok: false, error: 'thin-content', items: week.items.length });
@@ -153,6 +210,7 @@ module.exports = async (req, res) => {
   // bulk path: rail-A broadcast dispatch (draft-first + atomic ownership).
   // Fail-closed: requires NL_DISPATCH_ENABLED=1 AND NL_CAS_VERIFIED=1 (live probe),
   // plus the audience ids (segment + topic, both mandatory) - PENDING user approval.
+  if (auto && process.env.NL_IW_AUTO_SEND_ENABLED !== '1') return L.json(res, 503, { ok: false, error: 'iw-auto-send-disabled' });
   if (!dispatch.dispatchEnabled()) return L.json(res, 503, { ok: false, error: 'dispatch-disabled', note: 'awaiting live probe (NL_CAS_VERIFIED) and operator enable (NL_DISPATCH_ENABLED)' });
   if (!process.env.NL_REGISTRY_URL) return L.json(res, 503, { ok: false, error: 'registry-missing', note: 'offline provisioning required (scripts/nl-registry-provision.js); no auto-create' });
   if (!cfg.segmentId || !cfg.topicId) return L.json(res, 503, { ok: false, error: 'audience-unresolved', site: cfg.key, note: 'segmentId AND topicId are both required (pending user approval)' });
