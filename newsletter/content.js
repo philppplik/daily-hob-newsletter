@@ -91,8 +91,9 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   // die Fenster schliessen trotzdem lueckenlos aneinander.
   const p = sendDate.split('-').map(Number);
   const dayStr = (off) => new Date(Date.UTC(p[0], p[1] - 1, p[2] + off)).toISOString().slice(0, 10);
-  const to = berlinClockUtc(dayStr(0), '09:00');
-  const from = berlinClockUtc(dayStr(-7), '09:00');
+  const daily = cfg.selection === 'day';
+  const to = daily ? berlinMidnightUtc(dayStr(1)) : berlinClockUtc(dayStr(0), '09:00');
+  const from = daily ? berlinMidnightUtc(dayStr(0)) : berlinClockUtc(dayStr(-7), '09:00');
   let week = all.filter((i) => i.ts >= from && i.ts < to);
   if (cfg.newestFirst) {
     const origin = new URL(cfg.site).origin;
@@ -130,7 +131,7 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const ordered = pref.concat(rest0);
   // Primary: newest preferred item per Berlin day first, then preferred by recency, then rest.
   const seenDay = new Set(); const primary = []; const rest = [];
-  if (cfg.newestFirst && ordered.length) {
+  if (cfg.newestFirst && !daily && ordered.length) {
     // The lead is the newest article; two cards sample the week rather than the
     // same launch. Prefer Wednesday and Monday in Berlin, then Tuesday and the
     // preceding weekend. Backfill from the same window only if a bucket is empty.
@@ -153,7 +154,7 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const picked = new Set(primary);
   const more = week.filter((i) => !picked.has(i)).slice(0, cfg.maxMore);
   const iso = isoWeekParts(sendDate);
-  const campaign = 'kw' + iso.week + '-' + iso.year;
+  const campaign = daily ? 'tag-' + sendDate : 'kw' + iso.week + '-' + iso.year;
   // Article images: only the site's own hero (same origin as the feed links) ever enters a mail.
   const ownImg = (i) => (i.img && i.img.startsWith(cfg.site + '/') ? i.img : null);
   const mapItem = (i, n) => { const img = ownImg(i); return { title: deStale(i.title, i.ts, sendDate), url: utm(cfg, i.url, campaign, 'artikel-' + n), orig: i.url, teaser: deStale(i.teaser, i.ts, sendDate), cat: i.cat, img, imgLabel: img ? cfg.imgLabelDefault || null : null, dayLabel: dayFmt.format(new Date(i.ts)) }; };
@@ -162,7 +163,7 @@ async function fetchWeek(cfg, sendDate, fetchImpl) {
   const fromD = new Date(from), toD = new Date(to - 1); // Fensteranfang bis Versandtag (Stichtag 09:00)
   const sameMonth = longFmt.format(fromD).split(' ')[1] === longFmt.format(toD).split(' ')[1];
   const range = sameMonth ? longFmt.format(fromD).split(' ')[0] + '–' + longFmt.format(toD) : longFmt.format(fromD) + '–' + longFmt.format(toD);
-  const weekLabel = 'KW ' + iso.week + ' · ' + range;
+  const weekLabel = daily ? dayFmt.format(fromD) + ' ' + fromD.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', year: 'numeric' }) : 'KW ' + iso.week + ' · ' + range;
   const extra = cfg.extra ? { ...cfg.extra, url: utm(cfg, cfg.extra.url, campaign, 'extra') } : null;
   const mapMore = (i, n) => ({ title: i.title, url: utm(cfg, i.url, campaign, 'mehr-' + n) });
   return { items, more: moreM, weekLabel, campaign, total: week.length, extra, _all: week, _map: mapItem, _mapMore: mapMore };
