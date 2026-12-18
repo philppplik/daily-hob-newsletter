@@ -10,7 +10,7 @@ const content = require('../../newsletter/content');
 const core = require('../../newsletter/core');
 const dispatch = require('../../newsletter/dispatch');
 const { render } = require('../../newsletter/template');
-const { iwAutoConfig, iwIssueModel } = require('../../newsletter/iw-edition');
+const { konturConfig, iwIssueModel } = require('../../newsletter/iw-edition');
 
 const STORES = {
   kifb: () => L.store,
@@ -47,12 +47,28 @@ module.exports = async (req, res) => {
   const q = new URL(req.url, 'http://x').searchParams;
   const base = SITES[String(q.get('site') || '').toLowerCase()];
   if (!base) return L.json(res, 400, { ok: false, error: 'site' });
-  const auto = base.key === 'iw' && process.env.NL_IW_AUTO_TEMPLATE === '1';
-  const cfg = auto ? iwAutoConfig(base) : base;
+  const daily = q.get('edition') === 'daily';
+  const auto = ['iw', 'kifb'].includes(base.key) && process.env['NL_' + base.key.toUpperCase() + '_AUTO_TEMPLATE'] === '1';
+  const cfg = daily && base.key === 'iw' ? konturConfig(base, true) : auto ? konturConfig(base) : base;
   const readiness = q.get('readiness') === '1';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
   const got = req.headers['x-lw-auth'];
-  if (!L.adminOk(got, 'nl:' + cfg.key + ':' + date)) return L.json(res, 401, { ok: false });
+  if (!L.adminOk(got, 'nl:' + cfg.key + ':' + (daily ? 'daily:' : '') + date)) return L.json(res, 401, { ok: false });
+
+  if (daily) {
+    const calendar = new Date(date + 'T12:00:00Z');
+    if (isNaN(calendar) || calendar.toISOString().slice(0, 10) !== date) return L.json(res, 400, { ok: false, error: 'date' });
+    // Article digest preview only. Never look up subscribers, mutate state or send.
+    if (cfg.key !== 'iw' || req.method !== 'GET' || q.get('dry') !== '1' || q.get('to') || q.get('probe') || q.get('readiness') || q.get('topicstate') || q.get('broadcaststate')) {
+      return L.json(res, 400, { ok: false, error: 'daily-preview-only' });
+    }
+    const issue = await content.fetchWeek(cfg, date);
+    if (issue.items.length < 3) return L.json(res, 200, { ok: false, error: 'thin-content', items: issue.items.length });
+    if (q.get('format') !== 'html') return L.json(res, 200, { ok: true, dry: true, edition: 'daily', date, items: issue.items.length, more: issue.more.length });
+    const { html } = render({ cfg: { ...cfg, extra: issue.extra }, ...iwIssueModel(cfg, issue), unsubUrl: null });
+    res.statusCode = 200; res.setHeader('content-type', 'text/html; charset=utf-8'); res.setHeader('cache-control', 'no-store');
+    return res.end(html);
+  }
 
   // topicstate=1 is a STRICTLY read-only inspection mode. Validate the parameter
   // combination up front, before ANY side-effect branch (storage probe, log read for
@@ -210,7 +226,7 @@ module.exports = async (req, res) => {
   // bulk path: rail-A broadcast dispatch (draft-first + atomic ownership).
   // Fail-closed: requires NL_DISPATCH_ENABLED=1 AND NL_CAS_VERIFIED=1 (live probe),
   // plus the audience ids (segment + topic, both mandatory) - PENDING user approval.
-  if (auto && process.env.NL_IW_AUTO_SEND_ENABLED !== '1') return L.json(res, 503, { ok: false, error: 'iw-auto-send-disabled' });
+  if (auto && process.env['NL_' + cfg.key.toUpperCase() + '_AUTO_SEND_ENABLED'] !== '1') return L.json(res, 503, { ok: false, error: cfg.key + '-auto-send-disabled' });
   if (!dispatch.dispatchEnabled()) return L.json(res, 503, { ok: false, error: 'dispatch-disabled', note: 'awaiting live probe (NL_CAS_VERIFIED) and operator enable (NL_DISPATCH_ENABLED)' });
   if (!process.env.NL_REGISTRY_URL) return L.json(res, 503, { ok: false, error: 'registry-missing', note: 'offline provisioning required (scripts/nl-registry-provision.js); no auto-create' });
   if (!cfg.segmentId || !cfg.topicId) return L.json(res, 503, { ok: false, error: 'audience-unresolved', site: cfg.key, note: 'segmentId AND topicId are both required (pending user approval)' });
