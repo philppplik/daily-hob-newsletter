@@ -90,3 +90,11 @@ are excluded. No contact import or changes to other sites are required.
 - Test without using live records: `node --test test/*.test.js`. A layout-only
   email may be reviewed with the unsubscribe link rendered as inert text; it is
   not a live unsubscribe test. A real click test needs isolated test storage.
+
+### IW: automatischer KONTUR-Wochenrückblick (opt-in)
+
+`NL_IW_AUTO_TEMPLATE=1` wählt nur für IW das neue Layout. Der bestehende Wochen-Handler lädt pro Lauf den öffentlichen `https://intelligenz-welt.de/feed.xml`, behält eigene Artikel und News im Berliner Zeitfenster `[voriger Freitag 09:00, Ausgabe-Freitag 09:00)`, dedupliziert nach Artikelpfad und ordnet nach Veröffentlichungszeit. Der neueste Artikel wird Aufmacher. Darunter stehen als Karten zuerst die Wochenmitte (Mittwoch, ersatzweise Dienstag) und dann der Wochenanfang (Montag, ersatzweise ein früherer Tag aus dem Fenster). Fehlt dort ein Beitrag, füllt die Auswahl mit einem anderen Beitrag aus demselben Fenster auf; die Karte zeigt immer den tatsächlichen Veröffentlichungstag. Darunter folgen bis zu acht weitere Links. Bei weniger als drei Beiträgen entsteht keine versandfähige Ausgabe. Bilder kommen ausschließlich von IW; ohne Bild bleibt der Beitrag als Text sichtbar. Der RSS-Feed bestimmt, wie weit die tatsächlich verfügbaren neuen Artikel zurückreichen.
+
+Vorschau ohne Konto, Verteiler oder Versand: `node scripts/iw-weekly-preview.js YYYY-MM-DD > iw-vorschau.html` (`--text` für Klartext). Im bestehenden authentifizierten `GET`-Dry-Run (`site=iw&date=...&dry=1&format=html`) gibt es denselben Renderpfad. Die Vorschau hat absichtlich keinen Abmeldelink; der bestehende Versandpfad setzt weiterhin den echten Abmeldelink ein.
+
+Der Modus ersetzt die manuelle IW-Auswahl, aktiviert aber **keinen Versand**. Der IW-Automatikmodus braucht zusätzlich `NL_IW_AUTO_SEND_ENABLED=1` und beide bestehenden Dispatch-Gates. `NL_REQUIRE_CURATED=1` bleibt für KIFB und den bisherigen manuellen IW-Modus wirksam; keine globale Reihenfolge wird umgestellt. Der authentifizierte IW-`GET` mit `dry=1&readiness=1` meldet reine Zählwerte für Feed, alte Auswahl und Sync; er versendet nichts und ändert keine Abos. Zeitplan, DOI und Dublettenregister bleiben unverändert. Tests: `node --test test/nl-iw-edition.test.js`.
