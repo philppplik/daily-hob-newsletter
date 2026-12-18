@@ -90,3 +90,11 @@ are excluded. No contact import or changes to other sites are required.
 - Test without using live records: `node --test test/*.test.js`. A layout-only
   email may be reviewed with the unsubscribe link rendered as inert text; it is
   not a live unsubscribe test. A real click test needs isolated test storage.
+
+### IW: automatischer KONTUR-Wochenrückblick (opt-in)
+
+`NL_IW_AUTO_TEMPLATE=1` wählt nur für IW das neue Layout. Der bestehende Wochen-Handler lädt pro Lauf den öffentlichen `https://intelligenz-welt.de/feed.xml`, behält eigene Artikel und News im Berliner Zeitfenster `[voriger Freitag 09:00, Ausgabe-Freitag 09:00)`, dedupliziert nach Artikelpfad und ordnet nach Veröffentlichungszeit. Der neueste Artikel wird Aufmacher, danach folgen zwei Bildkarten und bis zu acht weitere Links. Bei weniger als drei Beiträgen entsteht keine versandfähige Ausgabe. Bilder kommen ausschließlich von IW; ohne Bild bleibt der Beitrag als Text sichtbar. Der RSS-Feed bestimmt, wie weit die tatsächlich verfügbaren neuen Artikel zurückreichen.
+
+Vorschau ohne Konto, Verteiler oder Versand: `node scripts/iw-weekly-preview.js YYYY-MM-DD > iw-vorschau.html` (`--text` für Klartext). Im bestehenden authentifizierten `GET`-Dry-Run (`site=iw&date=...&dry=1&format=html`) gibt es denselben Renderpfad. Die Vorschau hat absichtlich keinen Abmeldelink; der bestehende Versandpfad setzt weiterhin den echten Abmeldelink ein.
+
+Der Modus ersetzt die manuelle IW-Auswahl, aktiviert aber **keinen Versand**. `NL_REQUIRE_CURATED=1` blockiert weiterhin den automatischen IW-Versand, solange diese globale Pflicht aktiv ist. Nicht zur Freischaltung global abschalten: IW müsste separat freigegeben werden, ohne die anderen Sites zu ändern. Zeitplan, DOI, Empfängersync, Versand-Gates und Dublettenregister bleiben unverändert. Tests: `node --test test/nl-iw-edition.test.js`.
