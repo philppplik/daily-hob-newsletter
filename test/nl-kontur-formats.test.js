@@ -1,0 +1,51 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+process.env.LW_SECRET = 'x'.repeat(40);
+process.env.LW_STORE = 'memory';
+process.env.LW_MAIL = 'dry';
+const L = require('../api/_lw');
+const weekly = require('../api/_nlh/weekly');
+const content = require('../newsletter/content');
+const { SITES } = require('../newsletter/config');
+const { konturConfig, iwIssueModel } = require('../newsletter/iw-edition');
+const { render } = require('../newsletter/template');
+const loads = (site, items) => async () => ({ ok: true, text: async () => `<rss>${items.map(([title, path, ts]) => `<item><title>${title}</title><link>${site}${path}</link><pubDate>${ts}</pubDate><description>Inhalt</description></item>`).join('')}</rss>` });
+const daily = loads(SITES.iw.site, [['darauf', '/artikel/too-late/', '2026-10-25T23:00:00Z'], ['Dritter', '/artikel/three/', '2026-10-25T08:00:00Z'], ['Ältester im Fenster', '/artikel/four/', '2026-10-24T22:00:00Z'], ['davor', '/artikel/too-early/', '2026-10-24T21:59:59Z'], ['Zweiter', '/artikel/two/', '2026-10-25T19:00:00Z'], ['Erster', '/artikel/first/', '2026-10-25T22:59:59Z']]);
+test('daily preview honors a 25-hour Berlin calendar day and picks distinct newest articles', async () => {
+  const cfg = konturConfig(SITES.iw, true);
+  const d = await content.fetchWeek(cfg, '2026-10-25', daily);
+  assert.equal(d.total, 4);
+  assert.deepEqual(d.items.map(x => x.title), ['Erster', 'Zweiter', 'Dritter']);
+  assert.deepEqual(d.more.map(x => x.title), ['Ältester im Fenster']);
+  assert.match(d.items[0].url, /utm_campaign=tag-2026-10-25/);
+  assert.match(render({ cfg, ...iwIssueModel(cfg, d), unsubUrl: null }).html, /PDF-Zugänge sind kein Tagesmail-Abo/);
+});
+test('daily endpoint never runs a send/probe/recipient route and requires its own HMAC scope', async (t) => {
+  const raw = content.fetchWeek;
+  t.mock.method(content, 'fetchWeek', (cfg, date) => raw(cfg, date, daily));
+  t.mock.method(L, 'sendMail', async () => { throw new Error('unexpected send'); });
+  const date = '2026-10-25';
+  const call = async (method, scope, extras='') => {
+    const res = { headers: {}, setHeader(k,v){this.headers[k]=v;}, end(v){this.body=v;} };
+    await weekly({method, url: `/lw/api/nlweekly?site=iw&edition=daily&dry=1&date=${date}${extras}`, headers:{'x-lw-auth':L.sign(`nl:iw:${scope}${date}`)}},res);
+    return res;
+  };
+  assert.equal((await call('GET','')).statusCode, 401);
+  assert.equal((await call('POST','daily:')).statusCode, 400);
+  assert.equal((await call('GET','daily:','&probe=1')).statusCode, 400);
+  assert.equal((await call('GET','daily:','&to=test@example.test')).statusCode, 400);
+  const p = await call('GET','daily:','&format=html');
+  assert.equal(p.statusCode, 200); assert.equal(p.headers['cache-control'], 'no-store');
+  assert.match(p.body, /IW-Tagesrückblick/);
+  assert.equal(L.sendMail.mock.callCount(), 0);
+});
+test('KIFB renders the weekly curve with the correct legal paths; no IW assets or destinations', async () => {
+  const cfg = konturConfig(SITES.kifb);
+  const w = await content.fetchWeek(cfg,'2026-12-18',loads(cfg.site,[['Freitag','/fr-analyse','2026-12-18T07:07:00Z'],['Mittwoch','/mi-analyse','2026-12-16T08:00:00Z'],['Montag','/mo-analyse','2026-12-14T08:00:00Z']]));
+  assert.deepEqual(w.items.map(x => x.title), ['Freitag','Mittwoch','Montag']);
+  const p = render({cfg,...iwIssueModel(cfg,w),unsubUrl:null});
+  assert.match(p.html, /https:\/\/kifachblatt\.de\/assets\/logo-192\.png/);
+  for(const path of ['impressum','datenschutz','newsletter']) assert.ok(p.html.includes('https://kifachblatt.de/'+path+'"'));
+  assert.doesNotMatch(p.html, /intelligenz-welt\.de|IW-Wochenrückblick/);
+});
