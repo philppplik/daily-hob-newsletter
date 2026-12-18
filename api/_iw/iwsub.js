@@ -2,6 +2,7 @@
 const L = require('../_lw');
 const Restore = require('../_lwh/daily-restore');
 const IW = require('./iwlib');
+const Recovery = require('./weekly-recovery');
 // POST {email, consent:true, website:''} -> nur DOI-Mail. Kein PDF vor Bestaetigung.
 module.exports = async (req, res) => {
   if (L.cors(req, res)) return;
@@ -23,7 +24,9 @@ module.exports = async (req, res) => {
   if (old && old.confirmedAt && !old.unsubscribedAt) {
     // Bestaetigter Bestandsleser: keine Enumeration. Ausnahme analog KIFB:
     // zusaetzliches Wochenrueckblick-Opt-in, Guards+Drosselung im CAS-Claim.
-    if (b.nl === true) {
+    if (b.nl === true && old.nlOptIn === true) {
+      await Recovery.request(L, IW, id);
+    } else if (b.nl === true) {
       const THROTTLE_MS = 10 * 60 * 1000;
       const claim = await IW.iwStore.mutateCas(id, (r) => {
         if (!r.confirmedAt || r.unsubscribedAt) return false;
